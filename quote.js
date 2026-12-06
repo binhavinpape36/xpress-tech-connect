@@ -1,0 +1,13 @@
+const allowed=new Set(['TV Mounting','Security Cameras','Wi-Fi & Networking','Smart Home','Home Theater','Computer Support','Low-voltage Cabling','Small Business IT','Other / Multiple Services']);
+const reply=(res,code,body)=>{res.setHeader('Cache-Control','no-store');return res.status(code).json(body)};
+module.exports=async function(req,res){
+if(req.method!=='POST'){res.setHeader('Allow','POST');return reply(res,405,{ok:false,message:'Method not allowed.'})}
+if(!String(req.headers['content-type']||'').includes('application/json'))return reply(res,415,{ok:false,message:'Invalid request format.'});
+if(req.headers.origin){try{if(new URL(req.headers.origin).host!==req.headers.host)return reply(res,403,{ok:false,message:'Invalid request origin.'})}catch{return reply(res,403,{ok:false,message:'Invalid request origin.'})}}
+let data;try{data=typeof req.body==='string'?JSON.parse(req.body):req.body}catch{return reply(res,400,{ok:false,message:'Invalid request.'})}if(!data||typeof data!=='object'||Array.isArray(data)||data.website)return reply(res,400,{ok:false,message:'Invalid request.'});
+const read=(k,max)=>typeof data[k]==='string'?data[k].trim().slice(0,max):'';const service=read('service',100),property=read('property',20),zip=read('zip',5),name=read('name',100),phone=read('phone',35),email=read('email',254),details=read('details',2000),date=read('date',10);
+if(!allowed.has(service)||!['Home','Business'].includes(property)||!/^\d{5}$/.test(zip)||!name||!/^[+\d\s().-]{7,35}$/.test(phone)||phone.replace(/\D/g,'').length<7||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||(date&&!/^\d{4}-\d{2}-\d{2}$/.test(date)))return reply(res,400,{ok:false,message:'Please check your service and contact details.'});
+const {RESEND_API_KEY,QUOTE_FROM_EMAIL,QUOTE_TO_EMAIL}=process.env;if(!RESEND_API_KEY||!QUOTE_FROM_EMAIL||!QUOTE_TO_EMAIL)return reply(res,503,{ok:false,message:'Request delivery is not configured yet. No request was sent.'});
+const text=`New Xpress Tech Connect request\n\nService: ${service}\nProperty: ${property}\nZIP: ${zip}\nPreferred date: ${date||'Flexible'}\n\nName: ${name}\nPhone: ${phone}\nEmail: ${email}\n\nProject details:\n${details||'Not provided'}`;
+try{const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:`Bearer ${RESEND_API_KEY}`,'Content-Type':'application/json'},body:JSON.stringify({from:QUOTE_FROM_EMAIL,to:[QUOTE_TO_EMAIL],reply_to:email,subject:`New service request: ${service}`,text}),signal:AbortSignal.timeout(10000)});if(!response.ok)return reply(res,502,{ok:false,message:'Email delivery failed. Please try again.'});return reply(res,200,{ok:true})}catch{return reply(res,502,{ok:false,message:'Email delivery is temporarily unavailable. Please try again.'})}
+};
